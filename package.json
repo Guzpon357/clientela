@@ -1,0 +1,27 @@
+{
+  "name": "clientela",
+  "version": "0.1.0",
+  "description": "CRM de WhatsApp multiempresa: importa el historial, ordena clientes en carpetas con IA y se usa desde el celular",
+  "private": true,
+  "type": "commonjs",
+  "main": "src/server.js",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "migrar": "node scripts/migrar.js",
+    "crear-empresa": "node scripts/crear-empresa.js",
+    "conectar-manual": "node scripts/conectar-manual.js",
+    "test": "node --test tests/*.test.js",
+    "demo": "node scripts/demo.js",
+    "cambiar-pin": "node scripts/cambiar-pin.js"
+  },
+  "dependencies": {
+    "@vercel/functions": "^3.12.1",
+    "@vercel/oidc": "^5.0.1",
+    "adm-zip": "^0.6.1",
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  }
+}

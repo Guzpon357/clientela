@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f766e">
+  <title>Conectar WhatsApp · Clientela</title>
+  <link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+  <main class="login" id="caja">
+    <div class="logo">📲</div>
+    <h1>Conectar tu WhatsApp</h1>
+    <p id="empresa">Cargando…</p>
+    <div class="tarjeta info" style="text-align:left">
+      <b>Antes de empezar:</b>
+      <ol style="margin:8px 0 0 18px;padding:0">
+        <li>Ten tu celular a la mano con <b>WhatsApp Business</b> actualizado.</li>
+        <li>Inicia sesión con tu Facebook cuando se abra la ventana.</li>
+        <li>Elige <b>“Conectar mi app de WhatsApp Business”</b> y escanea el código con tu celular.</li>
+        <li>Cuando WhatsApp pregunte, toca <b>“Compartir chats”</b> para traer tus conversaciones de los últimos 6 meses.</li>
+      </ol>
+    </div>
+    <button class="btn" id="boton" disabled>Conectar con Facebook</button>
+    <div class="error" id="error" hidden></div>
+  </main>
+  <script>
+  (async () => {
+    const i = new URLSearchParams(location.search).get('i') || '';
+    const $ = (id) => document.getElementById(id);
+    const error = (t) => { $('error').textContent = t; $('error').hidden = false; };
+    let cfg;
+    try {
+      const r = await fetch('/api/onboarding/config?i=' + encodeURIComponent(i));
+      cfg = await r.json();
+      if (!r.ok) throw new Error(cfg.error);
+      $('empresa').textContent = 'Para: ' + cfg.empresa;
+    } catch (e) { $('empresa').textContent = ''; return error(e.message || 'Enlace inválido'); }
+    if (!cfg.appId || !cfg.configId) return error('Falta configurar META_APP_ID y META_CONFIG_ID en el servidor.');
+
+    let wabaId = null, phoneId = null, code = null;
+    const enviar = async () => {
+      if (!code || !wabaId) return;
+      $('boton').disabled = true; $('boton').textContent = 'Guardando…';
+      const r = await fetch('/api/onboarding/finalizar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ i, code, waba_id: wabaId, phone_number_id: phoneId }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { $('boton').disabled = false; $('boton').textContent = 'Intentar de nuevo'; return error(d.error || 'No se pudo conectar'); }
+      $('caja').innerHTML = `<div class="logo">✅</div><h1>¡Listo!</h1><p>Tu WhatsApp +${d.telefono || ''} quedó conectado.${d.coexistencia
+        ? ' Estamos trayendo tus contactos y chats: deja WhatsApp Business abierto unos minutos en tu celular.' : ''}</p>
+        <a class="btn" href="/#/">Ir a mis clientes</a>`;
+    };
+    // Meta avisa por postMessage cuando termina el flujo (trae waba_id y, a veces, phone_number_id)
+    window.addEventListener('message', (ev) => {
+      if (!/facebook\.com$/.test(new URL(ev.origin).hostname)) return;
+      try {
+        const d = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+        if (d.type !== 'WA_EMBEDDED_SIGNUP') return;
+        if (/^FINISH/.test(d.event)) { wabaId = d.data.waba_id; phoneId = d.data.phone_number_id || null; enviar(); }
+        else if (d.event === 'CANCEL') error('Se cerró la ventana antes de terminar. Puedes intentarlo otra vez.');
+      } catch (_) {}
+    });
+    window.fbAsyncInit = () => {
+      FB.init({ appId: cfg.appId, autoLogAppEvents: true, xfbml: false, version: cfg.graphVersion });
+      $('boton').disabled = false;
+    };
+    const s = document.createElement('script');
+    s.src = 'https://connect.facebook.net/es_LA/sdk.js'; s.async = true; s.defer = true; s.crossOrigin = 'anonymous';
+    document.body.appendChild(s);
+    $('boton').onclick = () => {
+      FB.login((resp) => {
+        if (resp.authResponse && resp.authResponse.code) { code = resp.authResponse.code; enviar(); }
+        else error('No se completó el inicio de sesión con Facebook.');
+      }, {
+        config_id: cfg.configId, response_type: 'code', override_default_response_type: true,
+        extras: { setup: {}, featureType: 'whatsapp_business_app_onboarding', sessionInfoVersion: '3' },
+      });
+    };
+  })();
+  </script>
+</body>
+</html>
