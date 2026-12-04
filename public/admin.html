@@ -50,17 +50,42 @@
   </section>
 
   <div id="panel" hidden style="display:grid;gap:16px">
+    <section id="avisoClave" class="aviso" hidden>
+      <b>Cambia la clave inicial del panel.</b>
+      <form id="formClave" class="fila" style="margin-top:8px"><input id="claveNueva" type="password" minlength="12" autocomplete="new-password" placeholder="Nueva clave (mín. 12 caracteres)" style="flex:1" required><button class="primario">Guardar</button></form>
+      <p id="resClave" class="sub"></p>
+    </section>
+
     <section>
       <h2>Estado</h2>
       <div id="chequeos"></div>
-      <label>URL del webhook (va en Meta → WhatsApp → Configuración)</label>
-      <div class="fila"><code id="webhookUrl" style="flex:1"></code><button data-copiar="webhookUrl">Copiar</button></div>
       <div class="fila" style="margin-top:12px">
         <button id="probarIA">Probar IA</button>
         <button id="crearDemo">Crear / rehacer demo</button>
         <a id="abrirApp" href="/" target="_blank"><button type="button">Abrir la app</button></a>
       </div>
       <p id="resEstado" class="sub"></p>
+    </section>
+
+    <section>
+      <h2>Conexión con Meta (WhatsApp)</h2>
+      <p class="sub">Copia estos dos datos en tu app de Meta → WhatsApp → Configuración → Webhook:</p>
+      <label>URL de devolución de llamada (Callback URL)</label>
+      <div class="fila"><code id="webhookUrl" style="flex:1"></code><button type="button" data-copiar="webhookUrl">Copiar</button></div>
+      <label>Token de verificación (Verify token)</label>
+      <div class="fila"><code id="verifyToken" style="flex:1"></code><button type="button" data-copiar="verifyToken">Copiar</button></div>
+      <label>Dominio de la app (para "Dominios de la app" y "Dominios permitidos" del inicio de sesión)</label>
+      <div class="fila"><code id="dominio" style="flex:1"></code><button type="button" data-copiar="dominio">Copiar</button></div>
+      <p class="sub" style="margin-top:14px">Y pega aquí los datos de tu app de Meta:</p>
+      <form id="formMeta">
+        <div class="dos">
+          <div><label>App ID (Configuración → Básica)</label><input name="appId" inputmode="numeric" autocomplete="off"></div>
+          <div><label>Configuration ID (Inicio de sesión de Facebook para empresas → Configuraciones)</label><input name="configId" inputmode="numeric" autocomplete="off"></div>
+        </div>
+        <label>App Secret / Clave secreta (Configuración → Básica)</label>
+        <input name="appSecret" type="password" autocomplete="off" id="appSecret">
+        <div class="fila" style="margin-top:10px"><button class="primario">Guardar conexión con Meta</button><span id="resMeta" class="sub"></span></div>
+      </form>
     </section>
 
     <section>
@@ -123,13 +148,20 @@
     const d = await api('/estado');
     $('#acceso').hidden = true; $('#panel').hidden = false; $('#salir').hidden = false;
     $('#webhookUrl').textContent = d.webhookUrl;
+    $('#verifyToken').textContent = d.meta.verifyToken || '';
+    $('#dominio').textContent = new URL(d.baseUrl).host;
+    $('#avisoClave').hidden = !d.claveInicial;
+    const fm = $('#formMeta');
+    if (document.activeElement == null || !fm.contains(document.activeElement)) {
+      fm.appId.value = d.meta.appId || ''; fm.configId.value = d.meta.configId || '';
+      fm.appSecret.value = ''; fm.appSecret.placeholder = d.meta.appSecret ? '•••••• guardado (escribe solo para cambiarlo)' : '32 caracteres';
+    }
     const ch = $('#chequeos'); ch.replaceChildren();
     const item = (clase, texto) => ch.append(el('div', { className: 'chequeo ' + clase }, el('span', { textContent: texto })));
     item('ok', 'Base de datos conectada');
     const m = d.meta;
-    item(m.appId && m.configId ? 'ok' : 'mal', m.appId && m.configId ? 'App de Meta configurada (conexión con un clic)' : 'Falta META_APP_ID / META_CONFIG_ID (conexión con un clic)');
-    item(m.appSecret ? 'ok' : 'mal', m.appSecret ? 'Firma de Meta activada' : 'Falta META_APP_SECRET (los avisos de Meta no se validan)');
-    item(m.verifyToken ? 'ok' : 'mal', m.verifyToken ? 'Token de verificación del webhook listo' : 'Falta META_VERIFY_TOKEN');
+    item(m.appId && m.configId ? 'ok' : 'mal', m.appId && m.configId ? 'App de Meta lista (conexión con un clic)' : 'Falta App ID y Configuration ID de Meta (abajo)');
+    item(m.appSecret ? 'ok' : 'mal', m.appSecret ? 'Clave secreta de Meta guardada (avisos firmados)' : 'Falta el App Secret de Meta: sin él no se reciben mensajes');
     item(d.ia === 'sin configurar' ? 'mal' : 'ok', 'IA: ' + d.ia);
     item(d.ultimoWebhook ? 'ok' : 'med', d.ultimoWebhook ? 'Último aviso de WhatsApp: ' + new Date(d.ultimoWebhook).toLocaleString('es-PE') : 'Aún no llega ningún aviso de WhatsApp');
     const pend = (d.cola.find((c) => c.estado === 'pendiente') || {}).n || 0;
@@ -193,6 +225,18 @@
   $('#salir').onclick = () => { try { localStorage.removeItem('cl_admin'); } catch (e) {} location.reload(); };
   document.addEventListener('click', (ev) => { const b = ev.target.closest('[data-copiar]'); if (b) copiar($('#' + b.dataset.copiar).textContent, b); });
 
+  $('#formMeta').onsubmit = async (ev) => {
+    ev.preventDefault(); const f = ev.target; $('#resMeta').textContent = 'Guardando…';
+    try {
+      await api('/meta', { appId: f.appId.value, configId: f.configId.value, appSecret: f.appSecret.value || null });
+      $('#resMeta').textContent = '✔ Guardado'; f.appSecret.value = ''; document.activeElement && document.activeElement.blur(); cargar();
+    } catch (x) { $('#resMeta').textContent = x.message; }
+  };
+  $('#formClave').onsubmit = async (ev) => {
+    ev.preventDefault(); const nueva = $('#claveNueva').value;
+    try { await api('/clave', { nueva }); token = nueva; try { localStorage.setItem('cl_admin', token); } catch (e) {} $('#resClave').textContent = '✔ Clave cambiada'; cargar(); }
+    catch (x) { $('#resClave').textContent = x.message; }
+  };
   $('#probarIA').onclick = async (ev) => {
     const b = ev.currentTarget; b.disabled = true; $('#resEstado').textContent = 'Probando…';
     try { const r = await api('/probar-ia', {}); $('#resEstado').textContent = `IA funcionando: ${r.proveedor} · ${r.modelo} · ${r.ms} ms`; }

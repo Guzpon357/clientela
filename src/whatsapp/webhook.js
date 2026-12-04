@@ -16,6 +16,8 @@ function verificar(req, res) {
 async function recibir(req, res) {
   const crudo = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
   const firma = req.get('x-hub-signature-256');
+  // En producción no se acepta nada sin la clave de la app de Meta (cárgala en el panel /admin.html)
+  if (!config.meta.appSecret && config.enVercel) return res.sendStatus(503);
   if (!firmaMetaValida(crudo, firma, config.meta.appSecret)) return res.sendStatus(401);
   let cuerpo;
   try { cuerpo = JSON.parse(crudo.toString('utf8') || '{}'); } catch { return res.sendStatus(400); }

@@ -5,12 +5,12 @@ const db = require('./db');
 const webhook = require('./whatsapp/webhook');
 const onboarding = require('./whatsapp/onboarding');
 const { iniciarTrabajadores } = require('./cola');
-const { obtenerManejadores, programarDrenaje, drenarYEncadenar } = require('./trabajos');
+const { obtenerManejadores, programarDrenaje, drenarYEncadenar, drenarCorto } = require('./trabajos');
+const { cargarAjustes } = require('./ajustes');
 const { asegurarEsquema, hayBaseDeDatos } = require('./esquema');
 const { soloDigitos } = require('./seguridad');
 
 config.validar();
-if (!config.meta.appSecret) console.warn('⚠ META_APP_SECRET vacío: los webhooks no se validan (solo para pruebas)');
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -20,23 +20,24 @@ app.use((req, res, next) => {
   next();
 });
 
-// Meta verifica el webhook con un GET (no necesita base de datos)
-app.get('/webhooks/whatsapp', webhook.verificar);
-
-// Antes de cualquier ruta con datos: que exista la base y sus tablas (se crean solas la primera vez)
+// Antes de cualquier ruta con datos: base de datos, tablas (se crean solas) y ajustes (claves, conexión con Meta)
 app.use(async (req, res, next) => {
-  if (req.method === 'GET' && !/^\/(api|salud|w)\b/.test(req.path)) return next(); // archivos de la app
+  const necesitaBase = req.method !== 'GET' || /^\/(api\/|salud|w\/|webhooks\/)/.test(req.path);
+  if (!necesitaBase) return next(); // archivos de la app
   if (!hayBaseDeDatos()) return res.status(503).json({ error: 'Falta conectar la base de datos (DATABASE_URL)' });
-  try { await asegurarEsquema(); next(); } catch (e) { next(e); }
+  try { await asegurarEsquema(); await cargarAjustes(); next(); } catch (e) { next(e); }
 });
 
-// Meta firma el cuerpo crudo: este endpoint va antes del parser JSON
+// Webhook de Meta: GET para verificarlo; POST firmado con el cuerpo crudo (va antes del parser JSON)
+app.get('/webhooks/whatsapp', webhook.verificar);
 app.post('/webhooks/whatsapp', express.raw({ type: '*/*', limit: '50mb' }), webhook.recibir);
 
-// Cron de Vercel (y autollamada) para vaciar la cola. Vercel manda "Authorization: Bearer CRON_SECRET".
+// Cron diario de Vercel y autollamada de la cola. Con clave: trabajo completo; sin clave (el cron de Vercel
+// cuando no hay CRON_SECRET): solo un barrido corto, que no hace nada si la cola está vacía.
 app.get('/api/cron/cola', (req, res) => {
-  if (!config.cronSecret || req.get('authorization') !== `Bearer ${config.cronSecret}`) return res.sendStatus(401);
-  const trabajo = drenarYEncadenar().catch((e) => console.error('[cron]', e.message));
+  const dada = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const conClave = !!dada && [config.cronSecret, config.tokenInterno].some((c) => c && c === dada);
+  const trabajo = (conClave ? drenarYEncadenar() : drenarCorto()).catch((e) => console.error('[cron]', e.message));
   if (config.enVercel) require('@vercel/functions').waitUntil(trabajo);
   res.status(202).json({ ok: true });
 });
@@ -79,7 +80,7 @@ app.use((err, req, res, _next) => {
 
 if (require.main === module) {
   app.listen(config.puerto, () => console.log(`${config.nombreApp} en ${config.baseUrl} (puerto ${config.puerto})`));
-  asegurarEsquema().then(() => iniciarTrabajadores(obtenerManejadores(), config.trabajadores))
+  asegurarEsquema().then(() => cargarAjustes(true)).then(() => iniciarTrabajadores(obtenerManejadores(), config.trabajadores))
     .catch((e) => { console.error('✘ Base de datos:', e.message); process.exit(1); });
 }
 

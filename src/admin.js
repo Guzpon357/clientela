@@ -11,11 +11,13 @@ const { hashPin, soloDigitos } = require('./seguridad');
 
 const r = express.Router();
 
+const sha = (t) => crypto.createHash('sha256').update(String(t)).digest();
+// Clave del panel: ADMIN_TOKEN (variable) > la que se cambió desde el panel > la inicial (solo su huella está en el código)
 function tokenValido(dado) {
-  if (!config.adminToken || config.adminToken.length < 16 || !dado) return false;
-  const a = crypto.createHash('sha256').update(String(dado)).digest();
-  const b = crypto.createHash('sha256').update(config.adminToken).digest();
-  return crypto.timingSafeEqual(a, b);
+  if (!dado || String(dado).length < 12) return false;
+  if (config.adminToken) return crypto.timingSafeEqual(sha(dado), sha(config.adminToken));
+  const huella = config.adminHash || require('./admin-inicial');
+  return crypto.timingSafeEqual(sha(dado), Buffer.from(huella, 'hex'));
 }
 
 r.use((req, res, next) => {
@@ -38,11 +40,33 @@ r.get('/estado', async (req, res) => {
   res.json({
     baseUrl: config.baseUrl,
     webhookUrl: `${config.baseUrl}/webhooks/whatsapp`,
-    meta: { appId: !!config.meta.appId, appSecret: !!config.meta.appSecret, configId: !!config.meta.configId, verifyToken: !!config.meta.verifyToken },
+    meta: { appId: config.meta.appId, configId: config.meta.configId, appSecret: !!config.meta.appSecret, verifyToken: config.meta.verifyToken,
+      desdeEntorno: !!(process.env.META_APP_ID || process.env.META_APP_SECRET) },
+    claveInicial: !config.adminToken && !config.adminHash,
     ia: config.ia.apiKey ? 'OpenAI' : (config.ia.gatewayKey || config.enVercel ? `Vercel AI Gateway (${config.ia.modeloGateway})` : 'sin configurar'),
     rubros: Object.fromEntries(Object.entries(RUBROS).map(([k, v]) => [k, v.etiqueta])),
     empresas, cola, ultimoWebhook: ultimoWebhook && ultimoWebhook.t,
   });
+});
+
+// Conexión con Meta: se guarda en la base (el App Secret cifrado)
+r.post('/meta', async (req, res) => {
+  const b = req.body || {};
+  const limpio = (v) => (v == null ? null : String(v).trim());
+  const appId = limpio(b.appId), configId = limpio(b.configId), appSecret = limpio(b.appSecret);
+  if (appId != null && appId && !/^\d{5,20}$/.test(appId)) return res.status(400).json({ error: 'El App ID son solo números' });
+  if (configId != null && configId && !/^\d{5,20}$/.test(configId)) return res.status(400).json({ error: 'El Configuration ID son solo números' });
+  if (appSecret && !/^[a-f0-9]{32}$/i.test(appSecret)) return res.status(400).json({ error: 'El App Secret son 32 caracteres (0-9, a-f)' });
+  await require('./ajustes').guardar({ meta_app_id: appId, meta_config_id: configId, meta_app_secret: appSecret || null });
+  res.json({ ok: true });
+});
+
+r.post('/clave', async (req, res) => {
+  const nueva = String((req.body && req.body.nueva) || '');
+  if (config.adminToken) return res.status(400).json({ error: 'La clave está fijada con la variable ADMIN_TOKEN' });
+  if (nueva.length < 12) return res.status(400).json({ error: 'Usa al menos 12 caracteres' });
+  await require('./ajustes').guardar({ admin_hash: sha(nueva).toString('hex') });
+  res.json({ ok: true });
 });
 
 r.post('/empresas', async (req, res) => {

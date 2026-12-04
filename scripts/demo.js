@@ -6,6 +6,7 @@ const { crearDemo } = require('../src/demo');
 
 (async () => {
   config.validar();
+  await require('../src/ajustes').preparar();
   const r = await crearDemo();
   console.log(`✔ Demo lista: ${r.clientes} clientes. Entra en ${config.baseUrl} con ${r.telefono} y PIN ${r.pin}`);
   await db.pool.end();

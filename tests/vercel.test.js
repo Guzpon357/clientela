@@ -7,9 +7,8 @@ const crypto = require('crypto');
 const { Client } = require('pg');
 
 const BASE_PG = process.env.E2E_DB;
-const APP_SECRET = 'secreto_app_meta_vercel';
+const APP_SECRET = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'; // 32 hex, como el de Meta
 const ADMIN = 'clave-admin-de-prueba-123456';
-const CRON = 'cron-secreto-de-prueba';
 const SIM = { ia: [] };
 
 const libre = () => new Promise((ok) => { const s = http.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
@@ -47,11 +46,11 @@ test('Clientela en modo Vercel', { skip: !BASE_PG && 'define E2E_DB para correr 
   const URLAPP = `http://127.0.0.1:${puerto}`;
 
   Object.assign(process.env, {
-    VERCEL: '1', DATABASE_URL: `${BASE_PG}/clientela_vercel`, SECRETO: 'secreto_de_prueba_muy_largo_0987654321', COOKIE_SEGURA: 'false',
-    META_APP_SECRET: APP_SECRET, META_VERIFY_TOKEN: 'verifica', BASE_URL: URLAPP, ADMIN_TOKEN: ADMIN, CRON_SECRET: CRON,
+    VERCEL: '1', DATABASE_URL: `${BASE_PG}/clientela_vercel`, COOKIE_SEGURA: 'false', BASE_URL: URLAPP,
     AI_GATEWAY_API_KEY: 'gw-clave', AI_GATEWAY_URL: `${simUrl}/gw/v1`, IA_ESPERA_NUEVO_SEG: '1', IA_ESPERA_MIN: '0.02',
   });
-  delete process.env.OPENAI_API_KEY;
+  // como en Vercel recién creado: sin SECRETO, sin clave de admin, sin datos de Meta ni de OpenAI
+  for (const v of ['SECRETO', 'ADMIN_TOKEN', 'CRON_SECRET', 'META_APP_ID', 'META_APP_SECRET', 'META_CONFIG_ID', 'META_VERIFY_TOKEN', 'OPENAI_API_KEY']) delete process.env[v];
   const app = require('../src/server');
   const db = require('../src/db');
   const servidor = app.listen(puerto, '127.0.0.1');
@@ -64,13 +63,43 @@ test('Clientela en modo Vercel', { skip: !BASE_PG && 'define E2E_DB para correr 
   };
 
   try {
-    await t.test('las tablas se crean solas en la primera petición', async () => {
+    await t.test('las tablas y las claves se crean solas en la primera petición', async () => {
       const r = await fetch(`${URLAPP}/salud`);
       assert.equal(r.status, 200);
       const t1 = await db.uno(`SELECT to_regclass('public.contactos') AS t, (SELECT huella FROM _esquema) AS h`);
       assert.ok(t1.t && t1.h);
+      const aj = Object.fromEntries((await db.q(`SELECT clave, valor FROM ajustes`)).rows.map((x) => [x.clave, x.valor]));
+      assert.equal(aj.secreto.length, 64);
+      assert.ok(aj.token_interno && /^clientela-/.test(aj.meta_verify_token));
       const t2 = await fetch(`${URLAPP}/salud`); // segunda vez no vuelve a migrar
       assert.equal(t2.status, 200);
+    });
+
+    await t.test('clave inicial del panel, cambio de clave y conexión con Meta desde el panel', async () => {
+      assert.equal((await admin('/estado', null, 'una-clave-que-no-es-12345')).status, 401);
+      // simula la clave inicial (en el código solo está su huella)
+      await db.q(`INSERT INTO ajustes (clave, valor) VALUES ('admin_hash', $1)`, [crypto.createHash('sha256').update('clave-inicial-de-prueba').digest('hex')]);
+      await require('../src/ajustes').cargarAjustes(true);
+      const e0 = await admin('/estado', null, 'clave-inicial-de-prueba');
+      assert.equal(e0.status, 200);
+      assert.equal(e0.d.meta.appSecret, false);
+      assert.equal((await admin('/clave', { nueva: 'corta' }, 'clave-inicial-de-prueba')).status, 400);
+      assert.equal((await admin('/clave', { nueva: ADMIN }, 'clave-inicial-de-prueba')).status, 200);
+      assert.equal((await admin('/estado', null, 'clave-inicial-de-prueba')).status, 401);
+      // sin App Secret, en Vercel no se aceptan avisos
+      assert.equal((await fetch(`${URLAPP}/webhooks/whatsapp`, { method: 'POST', body: '{}' })).status, 503);
+      assert.equal((await admin('/meta', { appId: '123', configId: '456', appSecret: 'no-es-hex' })).status, 400);
+      assert.equal((await admin('/meta', { appId: '1234567890', configId: '9876543210', appSecret: APP_SECRET })).status, 200);
+      const e1 = await admin('/estado');
+      assert.equal(e1.d.meta.appId, '1234567890');
+      assert.equal(e1.d.meta.appSecret, true);
+      const guardado = await db.uno(`SELECT valor FROM ajustes WHERE clave = 'meta_app_secret'`);
+      assert.notEqual(guardado.valor, APP_SECRET); // cifrado
+      const cfg = await (await fetch(`${URLAPP}/api/onboarding/config?i=x`)).json().catch(() => ({}));
+      assert.ok(cfg); // responde aunque la invitación sea inválida
+      const vt = e1.d.meta.verifyToken;
+      const v = await fetch(`${URLAPP}/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=${vt}&hub.challenge=777`);
+      assert.equal(await v.text(), '777');
     });
 
     await t.test('panel admin protegido, alta de empresa, invitación y demo', async () => {
@@ -122,10 +151,10 @@ test('Clientela en modo Vercel', { skip: !BASE_PG && 'define E2E_DB para correr 
       assert.equal(ct.resumen, 'Pregunta por un tablero.');
     });
 
-    await t.test('cron protegido con CRON_SECRET', async () => {
-      assert.equal((await fetch(`${URLAPP}/api/cron/cola`)).status, 401);
-      assert.equal((await fetch(`${URLAPP}/api/cron/cola`, { headers: { Authorization: 'Bearer otra' } })).status, 401);
-      assert.equal((await fetch(`${URLAPP}/api/cron/cola`, { headers: { Authorization: `Bearer ${CRON}` } })).status, 202);
+    await t.test('cron: sin clave solo barre lo listo; con el token interno procesa todo', async () => {
+      assert.equal((await fetch(`${URLAPP}/api/cron/cola`)).status, 202);
+      const tk = (await db.uno(`SELECT valor FROM ajustes WHERE clave = 'token_interno'`)).valor;
+      assert.equal((await fetch(`${URLAPP}/api/cron/cola`, { headers: { Authorization: `Bearer ${tk}` } })).status, 202);
     });
 
     await t.test('límite de intentos de PIN guardado en la base', async () => {

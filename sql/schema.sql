@@ -155,3 +155,10 @@ CREATE TABLE IF NOT EXISTS intentos_login (
   n      int NOT NULL DEFAULT 0,
   desde  timestamptz NOT NULL DEFAULT now()
 );
+
+-- Ajustes de la instalación (claves generadas y conexión con Meta cargada desde el panel)
+CREATE TABLE IF NOT EXISTS ajustes (
+  clave          text PRIMARY KEY,
+  valor          text NOT NULL,
+  actualizado_en timestamptz NOT NULL DEFAULT now()
+);

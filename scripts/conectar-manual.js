@@ -9,6 +9,7 @@ process.argv.slice(2).forEach((a, i, arr) => { if (a.startsWith('--')) args[a.sl
 
 (async () => {
   config.validar();
+  await require('../src/ajustes').preparar();
   const e = await db.uno(`SELECT id, nombre FROM empresas WHERE slug = $1`, [args.empresa]);
   if (!e || !args['phone-number-id'] || !args.token) {
     console.log('Uso: --empresa <slug> --phone-number-id <id> --token <token> [--waba <id>]');

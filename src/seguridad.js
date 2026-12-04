@@ -2,7 +2,10 @@
 const crypto = require('crypto');
 const config = require('./config');
 
-const clave = (uso) => crypto.createHash('sha256').update(`${config.secreto}:${uso}`).digest();
+const clave = (uso) => {
+  if (!config.secreto) throw new Error('SECRETO aún no cargado');
+  return crypto.createHash('sha256').update(`${config.secreto}:${uso}`).digest();
+};
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 
 function cifrar(texto) {

@@ -12,6 +12,7 @@ process.argv.slice(2).forEach((a, i, arr) => { if (a.startsWith('--')) args[a.sl
 
 (async () => {
   config.validar();
+  await require('../src/ajustes').preparar();
   if (!args.nombre) {
     console.log('Uso: --nombre "Mi Empresa" --rubro tecnico|salud|general --dueno "Nombre" --telefono 51XXXXXXXXX --pin 1234 [--descripcion "..."]');
     process.exit(1);

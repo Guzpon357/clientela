@@ -25,12 +25,20 @@ function obtenerManejadores() {
 let drenando = null;
 async function drenarYEncadenar() {
   const r = await drenar(obtenerManejadores(), { hastaMs: 240000, paralelo: 4 });
-  if (r.quedan > 0 && config.cronSecret) {
-    // queda trabajo: arranca otra invocación que siga (no esperamos su respuesta completa)
-    await fetch(`${config.baseUrl}/api/cron/cola`, { headers: { Authorization: `Bearer ${config.cronSecret}` }, signal: AbortSignal.timeout(3000) })
+  const token = config.cronSecret || config.tokenInterno;
+  if (r.quedan > 0 && token) {
+    // queda trabajo: arranca otra invocación que siga (responde al instante y sigue en segundo plano)
+    await fetch(`${config.baseUrl}/api/cron/cola`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) })
       .catch(() => {});
   }
   return r;
+}
+
+// Barrido corto (llamadas sin clave): solo lo que ya está listo, máximo 60 s, sin encadenar
+async function drenarCorto() {
+  const listo = await db.uno(`SELECT 1 FROM cola WHERE estado = 'pendiente' AND ejecutar_en <= now() LIMIT 1`);
+  if (!listo) return { hechos: 0, quedan: 0 };
+  return drenar(obtenerManejadores(), { hastaMs: 60000, paralelo: 2 });
 }
 
 // Llamar después de responder: en Vercel mantiene viva la función mientras procesa
@@ -51,4 +59,4 @@ function enSegundoPlano(promesa) {
   return p;
 }
 
-module.exports = { obtenerManejadores, programarDrenaje, drenarYEncadenar, enSegundoPlano };
+module.exports = { obtenerManejadores, programarDrenaje, drenarYEncadenar, drenarCorto, enSegundoPlano };

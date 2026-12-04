@@ -43,8 +43,11 @@ const c = {
   zona: process.env.ZONA_HORARIA || 'America/Lima',
 };
 
+// SECRETO puede venir del entorno o generarse y guardarse en la base (src/ajustes.js).
 c.validar = () => {
-  if (!c.secreto || c.secreto.length < 24) throw new Error('SECRETO debe tener al menos 24 caracteres');
+  if (c.secreto && c.secreto.length < 24) throw new Error('SECRETO debe tener al menos 24 caracteres');
 };
+c.tokenInterno = '';   // lo carga src/ajustes.js (autollamada de la cola)
+c.adminHash = '';      // sha256 de la clave del panel, si se cambió desde el panel
 c.req = req;
 module.exports = c;
