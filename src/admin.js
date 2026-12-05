@@ -61,6 +61,15 @@ r.post('/meta', async (req, res) => {
   res.json({ ok: true });
 });
 
+// IA: clave de OpenAI opcional (si no hay, en Vercel se usa AI Gateway). Vacía = quitarla.
+r.post('/ia', async (req, res) => {
+  const k = String((req.body && req.body.openaiKey) || '').trim();
+  if (k && !/^sk-[A-Za-z0-9_-]{20,}$/.test(k)) return res.status(400).json({ error: 'La clave de OpenAI empieza con sk-' });
+  if (process.env.OPENAI_API_KEY) return res.status(400).json({ error: 'La clave está fijada con la variable OPENAI_API_KEY' });
+  await require('./ajustes').guardar({ openai_api_key: k });
+  res.json({ ok: true });
+});
+
 r.post('/clave', async (req, res) => {
   const nueva = String((req.body && req.body.nueva) || '');
   if (config.adminToken) return res.status(400).json({ error: 'La clave está fijada con la variable ADMIN_TOKEN' });
@@ -126,10 +135,10 @@ r.post('/probar-ia', async (req, res) => {
   const { llamarModelo, proveedorIA } = require('./ia/analizar');
   const t = Date.now();
   try {
-    const p = await proveedorIA();
     const out = await llamarModelo([{ role: 'user', content: 'Responde ok=true y eco con la palabra "listo".' }], {
       type: 'object', additionalProperties: false, required: ['ok', 'eco'],
       properties: { ok: { type: 'boolean' }, eco: { type: 'string' } } });
+    const p = await proveedorIA(); // después de la llamada: refleja el modelo que realmente se usó
     res.json({ ok: true, proveedor: p.nombre, modelo: p.modelo, respuesta: out, ms: Date.now() - t });
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });

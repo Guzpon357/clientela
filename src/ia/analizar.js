@@ -82,18 +82,20 @@ ${transcripcion(mensajes)}`;
 // Proveedor de IA:
 //  1) OPENAI_API_KEY → OpenAI (o cualquier API compatible con OPENAI_BASE_URL)
 //  2) AI_GATEWAY_API_KEY, o estando en Vercel → Vercel AI Gateway (en Vercel usa el token OIDC del proyecto: sin claves)
+let modeloGatewayActivo = null; // si el modelo elegido no está en el plan gratis, se cambia al de respaldo
+
 async function proveedorIA() {
   if (config.ia.apiKey) return { url: config.ia.baseUrl, token: config.ia.apiKey, modelo: config.ia.modelo, nombre: 'OpenAI' };
-  if (config.ia.gatewayKey) return { url: config.ia.gatewayUrl, token: config.ia.gatewayKey, modelo: config.ia.modeloGateway, nombre: 'AI Gateway' };
+  const modelo = modeloGatewayActivo || config.ia.modeloGateway;
+  if (config.ia.gatewayKey) return { url: config.ia.gatewayUrl, token: config.ia.gatewayKey, modelo, nombre: 'AI Gateway' };
   if (config.enVercel) {
     const { getVercelOidcToken } = require('@vercel/oidc');
-    return { url: config.ia.gatewayUrl, token: await getVercelOidcToken(), modelo: config.ia.modeloGateway, nombre: 'AI Gateway' };
+    return { url: config.ia.gatewayUrl, token: await getVercelOidcToken(), modelo, nombre: 'AI Gateway' };
   }
-  throw new Error('Falta configurar la IA (OPENAI_API_KEY o AI_GATEWAY_API_KEY)');
+  throw new Error('Falta configurar la IA (clave de OpenAI en el panel, OPENAI_API_KEY o AI_GATEWAY_API_KEY)');
 }
 
-async function llamarModelo(messages, schema) {
-  const p = await proveedorIA();
+async function pedir(p, messages, schema) {
   const cuerpo = { model: p.modelo, messages, response_format: { type: 'json_schema', json_schema: { name: 'ficha_contacto', strict: true, schema } } };
   if (/^(openai\/)?(gpt-5|o\d)/.test(p.modelo)) cuerpo.reasoning_effort = 'low';
   const r = await fetch(`${p.url}/chat/completions`, {
@@ -102,10 +104,22 @@ async function llamarModelo(messages, schema) {
     body: JSON.stringify(cuerpo),
   });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`${p.nombre} ${r.status}: ${(d.error && (d.error.message || d.error.type)) || ''}`);
+  return { r, d };
+}
+
+async function llamarModelo(messages, schema) {
+  let p = await proveedorIA();
+  let { r, d } = await pedir(p, messages, schema);
+  const msgError = () => (d.error && (d.error.message || d.error.type)) || '';
+  if (!r.ok && p.nombre === 'AI Gateway' && r.status === 403 && /free/i.test(msgError()) && p.modelo !== config.ia.modeloGatewayGratis) {
+    modeloGatewayActivo = config.ia.modeloGatewayGratis;   // plan gratis: usa un modelo incluido
+    p = { ...p, modelo: modeloGatewayActivo };
+    ({ r, d } = await pedir(p, messages, schema));
+  }
+  if (!r.ok) throw new Error(`${p.nombre} ${r.status}: ${msgError()}`);
   const msg = d.choices && d.choices[0] && d.choices[0].message;
   if (!msg || msg.refusal) throw new Error('El modelo no devolvió la ficha');
-  return JSON.parse(msg.content);
+  return JSON.parse(String(msg.content).replace(/^```(?:json)?\s*|\s*```$/g, ''));
 }
 
 const vacio = (v) => v == null || String(v).trim() === '';

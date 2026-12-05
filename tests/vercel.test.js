@@ -9,7 +9,7 @@ const { Client } = require('pg');
 const BASE_PG = process.env.E2E_DB;
 const APP_SECRET = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'; // 32 hex, como el de Meta
 const ADMIN = 'clave-admin-de-prueba-123456';
-const SIM = { ia: [] };
+const SIM = { ia: [], soloGratis: false };
 
 const libre = () => new Promise((ok) => { const s = http.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
 async function esperar(fn, ms = 20000) {
@@ -32,6 +32,7 @@ test('Clientela en modo Vercel', { skip: !BASE_PG && 'define E2E_DB para correr 
     if (req.url === '/gw/v1/chat/completions') {
       const r = JSON.parse(cuerpo);
       SIM.ia.push({ auth: req.headers.authorization, model: r.model, effort: r.reasoning_effort, schema: r.response_format.json_schema.name });
+      if (SIM.soloGratis && r.model === 'openai/gpt-5-mini') return json(403, { error: { type: 'forbidden', message: 'This model is not available on the free tier. Purchase AI Gateway Credits.' } });
       const props = r.response_format.json_schema.schema.properties;
       if (props.eco) return json(200, { choices: [{ message: { content: JSON.stringify({ ok: true, eco: 'listo' }) } }] });
       const carpetas = props.carpeta.enum;
@@ -47,7 +48,7 @@ test('Clientela en modo Vercel', { skip: !BASE_PG && 'define E2E_DB para correr 
 
   Object.assign(process.env, {
     VERCEL: '1', DATABASE_URL: `${BASE_PG}/clientela_vercel`, COOKIE_SEGURA: 'false', BASE_URL: URLAPP,
-    AI_GATEWAY_API_KEY: 'gw-clave', AI_GATEWAY_URL: `${simUrl}/gw/v1`, IA_ESPERA_NUEVO_SEG: '1', IA_ESPERA_MIN: '0.02',
+    AI_GATEWAY_API_KEY: 'gw-clave', AI_GATEWAY_URL: `${simUrl}/gw/v1`, OPENAI_BASE_URL: `${simUrl}/gw/v1`, IA_ESPERA_NUEVO_SEG: '1', IA_ESPERA_MIN: '0.02',
   });
   // como en Vercel recién creado: sin SECRETO, sin clave de admin, sin datos de Meta ni de OpenAI
   for (const v of ['SECRETO', 'ADMIN_TOKEN', 'CRON_SECRET', 'META_APP_ID', 'META_APP_SECRET', 'META_CONFIG_ID', 'META_VERIFY_TOKEN', 'OPENAI_API_KEY']) delete process.env[v];
@@ -133,6 +134,28 @@ test('Clientela en modo Vercel', { skip: !BASE_PG && 'define E2E_DB para correr 
       assert.equal(ultima.auth, 'Bearer gw-clave');
       assert.equal(ultima.model, 'openai/gpt-5-mini');
       assert.equal(ultima.effort, 'low');
+    });
+
+    await t.test('plan gratis de AI Gateway: cambia solo al modelo incluido', async () => {
+      SIM.soloGratis = true;
+      const r = await admin('/probar-ia', {});
+      assert.equal(r.status, 200, JSON.stringify(r.d));
+      assert.equal(r.d.modelo, 'google/gemini-2.5-flash-lite');
+      assert.equal(SIM.ia[SIM.ia.length - 1].effort, undefined);
+    });
+
+    await t.test('clave de OpenAI desde el panel (cifrada) y quitarla', async () => {
+      assert.equal((await admin('/ia', { openaiKey: 'no-es-clave' })).status, 400);
+      assert.equal((await admin('/ia', { openaiKey: 'sk-prueba_1234567890abcdefghij' })).status, 200);
+      const g = await db.uno(`SELECT valor FROM ajustes WHERE clave = 'openai_api_key'`);
+      assert.ok(g && !g.valor.startsWith('sk-'));
+      const r = await admin('/probar-ia', {});
+      assert.equal(r.d.proveedor, 'OpenAI');
+      assert.equal(SIM.ia[SIM.ia.length - 1].auth, 'Bearer sk-prueba_1234567890abcdefghij');
+      assert.equal(SIM.ia[SIM.ia.length - 1].model, 'gpt-5-mini');
+      assert.equal((await admin('/ia', { openaiKey: '' })).status, 200);
+      const r2 = await admin('/probar-ia', {});
+      assert.equal(r2.d.proveedor, 'AI Gateway');
     });
 
     await t.test('un mensaje de WhatsApp se procesa y analiza sin trabajadores permanentes', async () => {

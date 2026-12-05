@@ -65,6 +65,11 @@
         <a id="abrirApp" href="/" target="_blank"><button type="button">Abrir la app</button></a>
       </div>
       <p id="resEstado" class="sub"></p>
+      <details style="margin-top:10px"><summary class="sub">IA: usar mi clave de OpenAI (opcional)</summary>
+        <p class="sub">Sin clave, la app usa Vercel AI Gateway (créditos de tu cuenta de Vercel). Con clave, usa OpenAI directo.</p>
+        <form id="formIA" class="fila"><input name="openaiKey" type="password" autocomplete="off" placeholder="sk-…  (vacío = quitar)" style="flex:1"><button class="primario">Guardar</button></form>
+        <p id="resIA" class="sub"></p>
+      </details>
     </section>
 
     <section>
@@ -231,6 +236,11 @@
       await api('/meta', { appId: f.appId.value, configId: f.configId.value, appSecret: f.appSecret.value || null });
       $('#resMeta').textContent = '✔ Guardado'; f.appSecret.value = ''; document.activeElement && document.activeElement.blur(); cargar();
     } catch (x) { $('#resMeta').textContent = x.message; }
+  };
+  $('#formIA').onsubmit = async (ev) => {
+    ev.preventDefault(); const f = ev.target;
+    try { await api('/ia', { openaiKey: f.openaiKey.value }); f.openaiKey.value = ''; $('#resIA').textContent = '✔ Guardado. Pulsa "Probar IA".'; cargar(); }
+    catch (x) { $('#resIA').textContent = x.message; }
   };
   $('#formClave').onsubmit = async (ev) => {
     ev.preventDefault(); const nueva = $('#claveNueva').value;

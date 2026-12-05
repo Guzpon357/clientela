@@ -33,6 +33,7 @@ const c = {
     gatewayUrl: (process.env.AI_GATEWAY_URL || 'https://ai-gateway.vercel.sh/v1').replace(/\/$/, ''),
     gatewayKey: process.env.AI_GATEWAY_API_KEY || '',
     modeloGateway: process.env.IA_MODELO_GATEWAY || 'openai/gpt-5-mini',
+    modeloGatewayGratis: process.env.IA_MODELO_GATEWAY_GRATIS || 'google/gemini-2.5-flash-lite',
     esperaMin: Number(process.env.IA_ESPERA_MIN || 10),   // re-analiza un chat activo como máximo cada N min
     esperaNuevoSeg: Number(process.env.IA_ESPERA_NUEVO_SEG || 120), // contacto nuevo: lo ordena a los N segundos
     esperaHistorialSeg: Number(process.env.IA_ESPERA_HISTORIAL_SEG || 45),      // tras el último bloque del historial

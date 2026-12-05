@@ -32,6 +32,9 @@ async function leer() {
   let secretoMeta = '';
   try { secretoMeta = a.meta_app_secret ? descifrar(a.meta_app_secret) : ''; } catch { secretoMeta = ''; }
   config.meta.appSecret = process.env.META_APP_SECRET || secretoMeta;
+  let claveIA = '';
+  try { claveIA = a.openai_api_key ? descifrar(a.openai_api_key) : ''; } catch { claveIA = ''; }
+  config.ia.apiKey = process.env.OPENAI_API_KEY || claveIA;
   cargadoEn = Date.now();
 }
 
@@ -46,7 +49,8 @@ async function guardar(cambios) {
   const { cifrar } = require('./seguridad');
   for (const [clave, valor] of Object.entries(cambios)) {
     if (valor == null) continue;
-    const v = clave === 'meta_app_secret' ? cifrar(valor) : String(valor);
+    if (valor === '') { await db.q(`DELETE FROM ajustes WHERE clave = $1`, [clave]); continue; }
+    const v = ['meta_app_secret', 'openai_api_key'].includes(clave) ? cifrar(valor) : String(valor);
     await db.q(`INSERT INTO ajustes (clave, valor) VALUES ($1, $2)
       ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, actualizado_en = now()`, [clave, v]);
   }
