@@ -4,7 +4,7 @@
 Celular del cliente (WhatsApp Business, como siempre)
         │  coexistencia: mismo número en la app y en la API
         ▼
-Meta Cloud API ──webhooks──► Clientela (tu PC, Docker + Cloudflare Tunnel)
+Meta Cloud API ──webhooks──► Clientela (Vercel + Postgres Neon, gratis para empezar)
   · history: 6 meses de chats      ├─ Postgres: empresas, contactos, mensajes, carpetas
   · smb_app_state_sync: su agenda  ├─ IA: ficha + carpeta + recordatorio por cliente
   · smb_message_echoes: lo que     └─ App del celular (PWA): carpetas, ficha, buscar, recordatorios
@@ -17,27 +17,32 @@ y nadie ve los datos de otra.
 
 ---
 
-## 1. Instalar en tu PC
-Igual que el asistente de la clínica:
-1. Copia `.env.example` como `.env` y llénalo (los pasos 2 y 3 te dan los datos de Meta).
-2. Cloudflare → Zero Trust → Tunnels → crea un túnel `clientela` (Docker) → copia el token → `CLOUDFLARE_TUNNEL_TOKEN`.
-   *Public hostname*: `app.tudominio.com` → Service **HTTP** `app:3000`. Ese es tu `BASE_URL`.
-3. `docker compose up -d --build`
-4. Prueba con datos de ejemplo, sin conectar nada:
-   `docker compose exec app node scripts/demo.js` → abre `BASE_URL` en el celular y entra con **51900000000 / PIN 1234**.
-   Es la demo que le puedes enseñar a tu tío hoy mismo.
+## 1. Dónde está instalada
+- **App:** https://clientela-omega.vercel.app (proyecto `clientela` en tu Vercel; se publica solo con cada `git push` a `main`
+  del repo privado `Guzpon357/clientela`).
+- **Base de datos:** Neon gratis (`clientela-db`), conectada desde Vercel → Storage. Las tablas se crean solas.
+- **IA:** Vercel AI Gateway con el token del proyecto (no hay que poner claves). Gasta de los créditos de AI Gateway de tu cuenta.
+- **Claves internas:** se generan solas y quedan guardadas en la base. No hay que cargar variables en Vercel.
+- **Panel de administración:** https://clientela-omega.vercel.app/admin.html — ahí das de alta empresas, sacas los enlaces
+  para conectar WhatsApp, cambias PIN, creas la demo y pegas los datos de Meta. Lo primero: cambia la clave inicial.
+- **Demo para enseñar:** en el panel, *Crear / rehacer demo* → entra a la app con **51900000000 / PIN 1234**.
+
+> ¿Prefieres tu PC? Sigue funcionando con Docker: copia `.env.example` como `.env`, `docker compose up -d --build`
+> y publica con Cloudflare Tunnel (`app:3000`).
 
 ## 2. Tu app en Meta (una vez)
 1. **developers.facebook.com → Crear app → tipo Empresa** (una app nueva solo para Clientela). Agrega el producto **WhatsApp**.
-2. **Webhooks** (WhatsApp → Configuración):
-   - URL: `https://BASE_URL/webhooks/whatsapp` · Token de verificación: tu `META_VERIFY_TOKEN`
+2. **Webhooks** (WhatsApp → Configuración): copia del panel (sección *Conexión con Meta*):
+   - URL: `https://clientela-omega.vercel.app/webhooks/whatsapp` · Token de verificación: el que muestra el panel.
    - Suscribe los campos: **messages, smb_message_echoes, history, smb_app_state_sync, account_update**.
+   - Primero guarda el App Secret en el panel (paso 4): sin él la app no acepta avisos.
    - Configúralo **antes** de conectar al primer cliente: Meta borra el historial que no pudo entregar.
-3. **Facebook Login for Business → Configuraciones → Crear**: variación **WhatsApp Embedded Signup** (versión 4),
-   permisos `whatsapp_business_management` y `whatsapp_business_messaging`. Copia el **ID de configuración** → `META_CONFIG_ID`.
-4. **Configuración → Básica**: copia el ID de la app → `META_APP_ID` y la clave secreta → `META_APP_SECRET`.
-   En *Dominios de la app* y en *Dominios permitidos para el SDK de JavaScript* agrega tu dominio (`app.tudominio.com`).
-5. `docker compose up -d` otra vez para que tome el `.env`.
+3. **Facebook Login for Business → Configuraciones → Crear**: variación **WhatsApp Embedded Signup**,
+   permisos `whatsapp_business_management` y `whatsapp_business_messaging`. Copia el **ID de configuración**.
+4. **Configuración → Básica**: copia el **ID de la app** y la **clave secreta**. En *Dominios de la app* pon
+   `clientela-omega.vercel.app`; en Facebook Login for Business → Configuración, agrega `https://clientela-omega.vercel.app/`
+   en *Dominios permitidos para el SDK de JavaScript*.
+5. Pega App ID, Configuration ID y clave secreta en el panel → *Guardar conexión con Meta*. Listo, sin redeploy.
 
 ## 3. Hacerte Tech Provider (para vender a cualquier empresa)
 Mientras la app está en **modo desarrollo**, el botón de conexión solo funciona con personas que tienen un rol en tu app.
@@ -50,14 +55,11 @@ Para abrirlo a todos:
 3. Con eso, cualquier empresa se conecta sola con el enlace que le mandes.
 
 ## 4. Dar de alta a una empresa
-```
-docker compose exec app node scripts/crear-empresa.js --nombre "Reparaciones G&R" --rubro tecnico --dueno "Nombre de tu tío" --telefono 51XXXXXXXXX --pin 123456 --descripcion "Reparaciones eléctricas industriales: tableros, motores, pozos a tierra"
-```
-- `--rubro`: `tecnico` (servicio técnico/reparaciones), `salud` (consultorios) o `general`. Define las carpetas iniciales;
-  luego él las cambia desde Ajustes.
-- `--descripcion`: lo que hace el negocio, en sus palabras. Ayuda mucho a la IA.
-- El comando imprime el **enlace para conectar WhatsApp** (vale 7 días) y el código del **botón para su web**.
-  Si el enlace vence, el dueño puede sacar otro desde la app: Ajustes → Conectar mi WhatsApp.
+En el panel → **Nueva empresa**: nombre, rubro, qué hace, nombre y celular del dueño (con 51) y un PIN.
+- **Rubro:** servicio técnico/reparaciones, salud/consultorio o general. Define las carpetas iniciales; luego él las cambia.
+- **Qué hace:** en sus palabras. Ayuda mucho a la IA.
+- Al crearla te da el **enlace para conectar WhatsApp** (vale 7 días) con un botón para mandárselo por WhatsApp,
+  y el código del **botón para su web**. Si el enlace vence, sácalo otra vez desde el panel o él desde Ajustes.
 
 ## 5. Lo que tiene que hacer tu tío (mándale esto)
 **A. Pasar a WhatsApp Business sin perder chats** (si hoy usa WhatsApp normal)
@@ -103,12 +105,18 @@ la app de Clientela.
 ## 8. Operación
 | Necesito… | Cómo |
 |---|---|
-| Ver errores | `docker compose logs -f app` · `docker compose exec postgres psql -U clientela -c "SELECT tipo, error, intentos FROM cola WHERE estado='error' ORDER BY id DESC LIMIT 20;"` |
+| Ver si todo está bien | Panel → *Estado* (base, Meta, IA, último aviso de WhatsApp, cola) y *Probar IA* |
+| Ver errores | Vercel → proyecto `clientela` → **Logs** (filtra por *Error*) · en Neon → SQL Editor: `SELECT tipo, error, intentos FROM cola WHERE estado='error' ORDER BY id DESC LIMIT 20;` |
 | Reprocesar webhooks | Están guardados tal cual en la tabla `webhooks` |
-| Respaldo | `docker compose exec -T postgres pg_dump -U clientela clientela > respaldo.sql` (guárdalo fuera de la PC) |
-| Cambiar el PIN de alguien | `docker compose exec app node scripts/cambiar-pin.js 51XXXXXXXXX 123456` |
+| Respaldo | Neon guarda historial para restaurar; además puedes exportar con `pg_dump` usando la cadena de conexión de Vercel → Storage |
+| Cambiar el PIN de alguien | Panel → empresa → *Cambiar PIN* |
+| Publicar cambios | `git push` a `main` del repo `Guzpon357/clientela`: Vercel lo publica solo |
+
+**Cómo corre la cola en Vercel:** no hay un proceso prendido todo el día. Cada aviso de WhatsApp y cada uso de la app
+procesa lo pendiente en segundo plano (hasta 4 minutos), si queda trabajo se vuelve a llamar sola, y un cron diario
+(6 a. m. de Lima) barre lo que haya quedado.
 
 ## 9. Lo que sigue (fase 2)
 - Responder y enviar plantillas desde la app (recordatorios de mantenimiento masivos).
-- Varios usuarios por empresa (técnicos, secretaria) y panel de administración para ti (altas, planes, cobros).
+- Varios usuarios por empresa (técnicos, secretaria) y, en el panel, planes y cobros.
 - Resumen diario por WhatsApp: "hoy tienes 3 recordatorios y 2 clientes esperando respuesta".

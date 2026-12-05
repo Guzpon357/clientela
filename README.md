@@ -12,8 +12,14 @@ y lo ordena en **carpetas**. Él lo ve todo en una app muy simple en el celular.
 - **App del celular (PWA)**: inicio con "Para hoy", "Te escribieron" y carpetas grandes; ficha con botón a WhatsApp,
   llamar y recordar; revisar sugerencias de la IA con un toque; búsqueda por lo conversado ("tablero", "amasadora").
 - **Botón para la web** de cada empresa y marca de origen "llegó por la web".
-- **Conexión con Embedded Signup** (botón "Conectar con Facebook") y alta de empresas por comando.
+- **Conexión con Embedded Signup** (botón "Conectar con Facebook") y **panel de administración** (`/admin.html`)
+  para dar de alta empresas, sacar enlaces, cambiar PIN, crear la demo y cargar los datos de Meta.
 - Sin Redis ni servicios extra: Node 22 + Express + Postgres (la cola de trabajos usa `SKIP LOCKED`).
+- **Corre en Vercel sin configurar variables**: tablas y claves internas se crean solas; IA por Vercel AI Gateway (OIDC);
+  la cola avanza con `waitUntil` tras cada aviso/uso, se autollama si queda trabajo y tiene un cron diario.
+  También corre en Docker (`docker compose up -d --build`).
+
+En producción: **https://clientela-omega.vercel.app** · panel: `/admin.html` · guía paso a paso: [GUIA.md](GUIA.md).
 
 ## Estructura
 ```
